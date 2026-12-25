@@ -1,0 +1,1 @@
+@if ($school->stat('school.logo'))<img class="logo {{ $size ?? '' }}" src="{{ $school->stat('school.logo') }}" alt="" data-initials="{{ $school->initials() }}">@else<span class="logo {{ $size ?? '' }}" aria-hidden="true">{{ $school->initials() }}</span>@endif

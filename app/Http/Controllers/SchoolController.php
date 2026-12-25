@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Event;
+use App\Models\School;
+use App\Services\Growth;
+use App\Services\PortalClient;
+use App\Services\PortalException;
+use App\Services\SchoolSync;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+class SchoolController extends Controller
+{
+    public function __construct(private SchoolSync $sync) {}
+
+    public function show(School $school)
+    {
+        return view('school.numbers', ['school' => $school, 'growth' => Growth::one($school), 'snapshots' => $school->snapshots()->where('day', '>=', now()->subDays(180))->get()]);
+    }
+
+    public function features(School $school)
+    {
+        return view('school.features', ['school' => $school, 'groups' => $school->features->groupBy('group')]);
+    }
+
+    public function health(School $school)
+    {
+        return view('school.health', ['school' => $school, 'concerns' => $school->concerns()]);
+    }
+
+    public function history(School $school)
+    {
+        return view('school.history', ['school' => $school, 'events' => $school->events()->with('user')->paginate(50)]);
+    }
+
+    public function create()
+    {
+        return view('school.create');
+    }
+
+    public function store(Request $request)
+    {
+        [$url, $key] = $this->code($request);
+        if ($have = School::where('url', $url)->first()) {
+            throw ValidationException::withMessages(['code' => $have->name.' is already on the console with this address. To give it a new code, open its settings.']);
+        }
+        $school = $this->try(fn () => $this->sync->connect($url, $key));
+
+        return redirect()->route('school', $school)->with('ok', $school->name.' is connected.');
+    }
+
+    public function settings(School $school)
+    {
+        return view('school.settings', ['school' => $school]);
+    }
+
+    public function update(Request $request, School $school)
+    {
+        $school->update($request->validate(['name' => 'required|string|max:150']));
+
+        return back()->with('ok', 'Saved.');
+    }
+
+    public function reconnect(Request $request, School $school)
+    {
+        if ($request->filled('code')) {
+            [$url, $key] = $this->code($request);
+            if ($have = School::where('url', $url)->whereKeyNot($school->id)->first()) {
+                throw ValidationException::withMessages(['code' => 'That code belongs to '.$have->name.'.']);
+            }
+        } else {
+            [$url, $key] = [$school->url, $school->secret];
+        }
+        $this->try(fn () => $this->sync->connect($url, $key, $school));
+
+        return redirect()->route('school', $school)->with('ok', $school->name.' is connected.');
+    }
+
+    /** "Check now", and the quiet refresh a page asks for when its numbers are old. */
+    public function check(Request $request, School $school)
+    {
+        if ($request->expectsJson() && ! $school->stale()) {
+            return response()->json(['checked' => false]);
+        }
+        $request->session()->save(); // a slow portal must not hold up the person's other clicks
+        $ok = $this->sync->check($school);
+
+        return $request->expectsJson() ? response()->json(['checked' => true, 'ok' => $ok])
+            : ($ok ? back()->with('ok', 'The numbers are up to date.') : back()); // the page itself says what is wrong
+    }
+
+    public function destroy(School $school)
+    {
+        $name = $school->name;
+        $told = $this->sync->remove($school);
+
+        return redirect()->route('home')->with('ok', $name.' is removed. '.($told
+            ? 'Its switches stay as they are and can now be changed on the portal.'
+            : 'The portal did not answer, so it still thinks the console is in charge. On the portal run: php artisan console:key --release'));
+    }
+
+    private function code(Request $request): array
+    {
+        $request->validate(['code' => 'required|string|max:2000'], ['code.required' => 'Paste the connection code from the portal.']);
+        $read = PortalClient::readCode($request->input('code'));
+        if (! $read) {
+            throw ValidationException::withMessages(['code' => 'That is not a full connection code. It starts with VSC1. Copy it again from the portal, Module Access.']);
+        }
+
+        return [$read['url'], $read['key']];
+    }
+
+    private function try(callable $connect): School
+    {
+        try {
+            return $connect();
+        } catch (PortalException $e) {
+            throw ValidationException::withMessages(['code' => $e->getMessage()]);
+        }
+    }
+}

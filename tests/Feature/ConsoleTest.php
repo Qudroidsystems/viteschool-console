@@ -1,0 +1,183 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Event;
+use App\Models\School;
+use App\Models\User;
+use App\Services\Signature;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ConsoleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const KEY = 'vsk_0123456789012345678901234567890123456789012345';
+
+    private const URL = 'https://portal.example.test';
+
+    /** How the pretend portal has its switches. */
+    private array $portal = ['cbt' => true, 'results' => true];
+
+    private bool $up = true;
+
+    private bool $managed = true;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::fake(function (Request $r) {
+            if (! $this->up) {
+                throw new \Illuminate\Http\Client\ConnectionException('refused');
+            }
+            $path = ltrim(parse_url($r->url(), PHP_URL_PATH), '/');
+            $good = Signature::make(self::KEY, $r->method(), $path, $r->header('X-Console-Time')[0], $r->header('X-Console-Nonce')[0], $r->body());
+            if (! hash_equals($good, $r->header('X-Console-Signature')[0])) {
+                return Http::response(['ok' => false, 'code' => 'bad_key', 'message' => 'no'], 401);
+            }
+            if ($path === 'api/console/connect') {
+                $this->managed = true;
+            }
+            if ($path === 'api/console/disconnect') {
+                $this->managed = false;
+            }
+            if ($path === 'api/console/features') {
+                foreach ($r['features'] as $k => $v) {
+                    $this->portal[$k] = (bool) $v;
+                }
+            }
+
+            return Http::response([
+                'ok' => true, 'portal' => ['type' => 'topclass', 'managed' => $this->managed],
+                'statistics' => ['school' => ['name' => 'Example College'], 'students' => ['registered' => 40, 'active' => 30, 'by_status' => ['Active' => 30, 'Graduated' => 10], 'gender' => ['male' => 16, 'female' => 14, 'unknown' => 0], 'new' => 8, 'returning' => 22, 'no_class' => 0], 'staff' => ['active' => 5], 'usage' => ['users_7d' => 3], 'growth' => []],
+                'health' => [],
+                'features' => array_map(fn ($k) => ['key' => $k, 'label' => ucfirst($k), 'group' => 'G', 'about' => '', 'on' => $this->portal[$k]], array_keys($this->portal)),
+            ]);
+        });
+    }
+
+    private function person(string $role): User
+    {
+        return User::create(['name' => $role, 'email' => $role.'@example.test', 'password' => 'secret-pass-1', 'role' => $role, 'is_active' => true]);
+    }
+
+    private function code(string $key = self::KEY): string
+    {
+        return 'VSC1.'.rtrim(strtr(base64_encode(json_encode(['u' => self::URL, 'k' => $key])), '+/', '-_'), '=');
+    }
+
+    private function school(): School
+    {
+        $this->actingAs($this->person('owner'))->post('/schools', ['code' => $this->code()])->assertRedirect();
+
+        return School::firstOrFail();
+    }
+
+    private function flip(School $s, bool $on)
+    {
+        return $this->postJson('/features/switch', ['key' => 'cbt', 'on' => $on, 'schools' => [$s->id], 'note' => 'Fees not paid']);
+    }
+
+    public function test_a_school_is_added_with_its_code_and_its_key_is_stored_encrypted(): void
+    {
+        $s = $this->school();
+        $this->assertSame('Example College', $s->name);
+        $this->assertSame(30, $s->stat('students.active'));
+        $this->assertStringNotContainsString(self::KEY, $s->getRawOriginal('secret'));
+        foreach (['/', '/features', '/history', "/schools/$s->id", "/schools/$s->id/features", "/schools/$s->id/health", "/schools/$s->id/history", "/schools/$s->id/settings", '/people'] as $page) {
+            $this->get($page)->assertOk()->assertDontSee(self::KEY);
+        }
+    }
+
+    public function test_a_wrong_code_adds_nothing(): void
+    {
+        $this->actingAs($this->person('owner'));
+        $this->post('/schools', ['code' => 'hello'])->assertSessionHasErrors('code');
+        $this->post('/schools', ['code' => $this->code(str_repeat('x', 40))])->assertSessionHasErrors('code');
+        $this->assertSame(0, School::count());
+    }
+
+    public function test_switching_reaches_the_portal_and_the_history(): void
+    {
+        $s = $this->school();
+        $this->flip($s, false)->assertOk()->assertJsonPath('schools.0.on', false)->assertJsonPath('schools.0.problem', null);
+        $this->assertFalse($this->portal['cbt']);
+        $this->assertTrue($this->portal['results']);
+        $this->assertSame('Fees not paid', Event::where('kind', 'feature')->first()->note);
+    }
+
+    public function test_a_switch_made_while_the_portal_is_down_is_delivered_later(): void
+    {
+        $s = $this->school();
+        $this->up = false;
+        $this->flip($s, false)->assertOk()->assertJsonPath('schools.0.waiting', true);
+        $this->assertTrue($this->portal['cbt']);
+        $this->up = true;
+        $this->artisan('schools:check');
+        $this->assertFalse($this->portal['cbt']);
+        $this->assertFalse($s->features()->where('key', 'cbt')->first()->waiting());
+    }
+
+    public function test_a_portal_that_took_back_control_is_not_switched(): void
+    {
+        $s = $this->school();
+        $this->managed = false;
+        $this->artisan('schools:check');
+        $this->flip($s->fresh(), false)->assertOk()->assertJsonPath('schools.0.on', true);
+        $this->assertTrue($this->portal['cbt']);
+    }
+
+    public function test_the_portal_can_ask_for_its_switches_with_its_key_only(): void
+    {
+        $s = $this->school();
+        $this->flip($s, false);
+        $ask = function (string $key) {
+            $t = (string) time();
+            $n = str_repeat('n', 32);
+
+            return $this->getJson('/api/portal/features', [
+                'X-Console-Portal' => substr(hash('sha256', self::KEY), 0, 24), 'X-Console-Time' => $t, 'X-Console-Nonce' => $n,
+                'X-Console-Signature' => Signature::make($key, 'GET', 'api/portal/features', $t, $n, ''),
+            ]);
+        };
+        $ask('wrong')->assertUnauthorized();
+        $res = $ask(self::KEY)->assertOk()->assertJsonPath('features.cbt', 0)->assertJsonPath('features.results', 1);
+        $this->assertSame(hash_hmac('sha256', str_repeat('n', 32)."\n".$res->getContent(), self::KEY), $res->headers->get('X-Console-Signature'));
+    }
+
+    public function test_roles(): void
+    {
+        $s = $this->school();
+        $this->actingAs($this->person('viewer'))->get("/schools/$s->id")->assertOk();
+        $this->flip($s, false)->assertForbidden();
+        $this->get('/people')->assertForbidden();
+        $this->actingAs($this->person('manager'));
+        $this->flip($s, false)->assertOk();
+        $this->delete("/schools/$s->id")->assertForbidden();
+    }
+
+    public function test_someone_without_access_cannot_sign_in(): void
+    {
+        $this->person('viewer')->update(['is_active' => false]);
+        $this->get('/')->assertRedirect('/sign-in');
+        $this->post('/sign-in', ['email' => 'viewer@example.test', 'password' => 'secret-pass-1'])->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_the_last_owner_stays(): void
+    {
+        $o = $this->person('owner');
+        $this->actingAs($o)->put("/people/$o->id", ['name' => 'o', 'email' => $o->email, 'role' => 'viewer', 'is_active' => 1])->assertSessionHasErrors('role');
+    }
+
+    public function test_removing_a_school_gives_the_portal_its_switches_back(): void
+    {
+        $s = $this->school();
+        $this->delete("/schools/$s->id")->assertRedirect('/');
+        $this->assertFalse($this->managed);
+        $this->assertSame(0, School::count());
+    }
+}

@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+
+class School extends Model
+{
+    public const TYPES = ['topclass' => 'Topclass type', 'csskabba' => 'CSS Kabba type'];
+
+    public const STATES = ['new' => 'Not checked yet', 'online' => 'Online', 'problem' => 'Problem', 'offline' => 'Offline'];
+
+    /** Checked again when someone opens a page and the numbers are older than this (minutes). */
+    public const FRESH = 10;
+
+    protected $guarded = ['id'];
+
+    protected $hidden = ['secret', 'key_id'];
+
+    protected $casts = [
+        'secret' => 'encrypted', 'data' => 'array', 'managed' => 'boolean',
+        'checked_at' => 'datetime', 'online_at' => 'datetime',
+    ];
+
+    public function features()
+    {
+        return $this->hasMany(SchoolFeature::class)->orderBy('position');
+    }
+
+    public function snapshots()
+    {
+        return $this->hasMany(Snapshot::class)->orderBy('day');
+    }
+
+    public function events()
+    {
+        return $this->hasMany(Event::class)->latest('id');
+    }
+
+    /** A value from the portal's last answer, e.g. stat('students.active'). */
+    public function stat(string $path, $default = null)
+    {
+        return Arr::get($this->data ?? [], 'statistics.'.$path) ?? $default;
+    }
+
+    public function health(string $path)
+    {
+        return Arr::get($this->data ?? [], 'health.'.$path);
+    }
+
+    public function initials(): string
+    {
+        $words = preg_split('/\s+/', trim($this->name));
+
+        return mb_strtoupper(mb_substr($words[0], 0, 1).mb_substr($words[1] ?? '', 0, 1));
+    }
+
+    public function host(): string
+    {
+        return preg_replace('#^https?://#', '', $this->url);
+    }
+
+    public function stale(): bool
+    {
+        return ! $this->checked_at || $this->checked_at->lt(now()->subMinutes(self::FRESH));
+    }
+
+    /** Students now against the same term a year before, in percent. Null when there is nothing to compare. */
+    public function yearChange(): ?array
+    {
+        $growth = $this->stat('growth', []);
+        $last = end($growth);
+        if (! $last || ! preg_match('/^(\d{4})/', $last['session'], $m)) {
+            return null;
+        }
+        foreach ($growth as $g) {
+            if (str_starts_with($g['session'], (string) ($m[1] - 1)) && $g['term'] === $last['term'] && $g['total'] > 0) {
+                return ['percent' => round(($last['total'] - $g['total']) / $g['total'] * 100), 'from' => $g['total'], 'to' => $last['total'], 'session' => $g['session'], 'term' => $g['term']];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Things someone should look at: [level, sentence]. "bad" needs action now,
+     * "warn" soon.
+     */
+    public function concerns(): array
+    {
+        $out = [];
+        if (in_array($this->state, ['offline', 'problem'], true)) {
+            $since = $this->online_at ? ' Last good answer '.$this->online_at->diffForHumans().'.' : '';
+
+            return [['bad', $this->problem.$since]];
+        }
+        if ($this->state === 'new') {
+            return [];
+        }
+        if (! $this->managed) {
+            $out[] = ['bad', 'The portal took back control of its switches. Changes made here do not reach it.'];
+        }
+        if ($n = $this->features->filter->waiting()->count()) {
+            $out[] = ['warn', $n === 1 ? '1 switch has not reached the portal yet.' : "$n switches have not reached the portal yet."];
+        }
+        $local = in_array(parse_url($this->url, PHP_URL_HOST), ['localhost', '127.0.0.1'], true);
+        if (! $local && str_starts_with($this->url, 'http://')) {
+            $out[] = ['bad', 'The portal is not using https, so sign-ins can be read on the way.'];
+        }
+        if (! $local && $this->health('debug')) {
+            $out[] = ['bad', 'Debug mode is on. Error pages can show passwords and keys. Set APP_DEBUG=false on the portal.'];
+        }
+        if ($this->health('maintenance')) {
+            $out[] = ['warn', 'Maintenance mode is on, so staff, parents and students cannot use the portal.'];
+        }
+        if ($this->health('storage_link') === false) {
+            $out[] = ['bad', 'Uploaded pictures and files cannot open. The public/storage link on the portal is missing or broken.'];
+        }
+        if ($this->health('pending_updates')) {
+            $out[] = ['bad', $this->health('pending_updates').' database update(s) are waiting. Run php artisan migrate on the portal.'];
+        }
+        if (! $local) {
+            $cron = $this->health('cron_at');
+            if (! $cron || Carbon::parse($cron)->lt($this->checked_at->copy()->subMinutes(20))) {
+                $out[] = ['warn', 'No sign of the scheduled task (cron). Reminders, messages and automatic backups will not run.'];
+            }
+            $backup = $this->health('backup_at');
+            if (! $backup || Carbon::parse($backup)->lt(now()->subDays(8))) {
+                $out[] = ['warn', $backup ? 'The last backup was '.Carbon::parse($backup)->diffForHumans().'.' : 'There is no database backup yet.'];
+            }
+        }
+        if (($free = $this->health('disk_free')) !== null && $free < 1024 ** 3) {
+            $out[] = ['warn', 'Less than 1 GB of disk space is left on the server.'];
+        }
+        if ($broken = $this->stat('errors')) {
+            $out[] = ['warn', 'Some numbers could not be counted: '.implode(', ', $broken).'.'];
+        }
+
+        return $out;
+    }
+}

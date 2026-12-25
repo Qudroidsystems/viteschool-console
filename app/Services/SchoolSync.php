@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Event;
+use App\Models\School;
+use App\Models\SchoolFeature;
+use App\Models\Snapshot;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+
+/** Keeps the console and the portals in step. */
+class SchoolSync
+{
+    /** Connects a new school, or an existing one with a new code. */
+    public function connect(string $url, string $key, ?School $school = null): School
+    {
+        $answer = (new PortalClient($url, $key))->post('connect', ['console' => config('app.name'), 'url' => rtrim(url('/'), '/')]);
+        $new = ! $school;
+        $school ??= new School;
+        $school->fill([
+            'url' => $url, 'secret' => $key, 'key_id' => PortalClient::keyId($key),
+            'name' => $school->name ?: mb_strimwidth($answer['statistics']['school']['name'] ?? parse_url($url, PHP_URL_HOST), 0, 150, '…'),
+        ])->save();
+        Event::note('connection', $new ? 'School added to the console.' : 'School connected again.', $school);
+        $this->take($school, $answer);
+
+        return $school;
+    }
+
+    /** Asks the portal for everything, then sends any switch it has not taken yet. */
+    public function check(School $school): bool
+    {
+        try {
+            $answer = $this->client($school)->get('overview');
+        } catch (PortalException $e) {
+            $this->failed($school, $e);
+
+            return false;
+        }
+        $this->take($school, $answer);
+
+        return true;
+    }
+
+    /**
+     * Switches features of one school: [key => bool]. Saved here first, so a
+     * portal that is down gets it at the next check.
+     *
+     * @return array{changed: list<string>, sent: bool, problem: ?string}
+     */
+    public function switch(School $school, array $set, ?string $note = null): array
+    {
+        $changed = [];
+        foreach ($school->features()->whereIn('key', array_keys($set))->get() as $f) {
+            if ($f->wanted !== (bool) $set[$f->key]) {
+                $f->update(['wanted' => (bool) $set[$f->key]]);
+                $changed[] = $f->key;
+                Event::note('feature', $f->label.' switched '.($f->wanted ? 'on' : 'off').'.', $school, $note);
+            }
+        }
+        if (! $changed) {
+            return ['changed' => [], 'sent' => true, 'problem' => null];
+        }
+        $problem = $this->push($school);
+
+        return ['changed' => $changed, 'sent' => $problem === null, 'problem' => $problem];
+    }
+
+    /** Sends every switch the portal has not taken. Returns what went wrong, or null. */
+    public function push(School $school): ?string
+    {
+        if (! $school->managed) {
+            return 'The portal took back control of its switches.';
+        }
+        $waiting = $school->features()->get()->filter->waiting();
+        if ($waiting->isEmpty()) {
+            return null;
+        }
+        try {
+            $answer = $this->client($school)->post('features', [
+                'features' => $waiting->mapWithKeys(fn ($f) => [$f->key => $f->wanted])->all(),
+                'by' => Auth::user()?->name,
+            ]);
+        } catch (PortalException $e) {
+            Log::warning('Switches not delivered', ['school' => $school->id, 'problem' => $e->getMessage()]);
+
+            return $e->getMessage();
+        }
+        $this->takeFeatures($school, $answer['features'] ?? []);
+
+        return $school->features()->get()->contains->waiting() ? 'The portal did not accept every switch.' : null;
+    }
+
+    /** Lets go of a portal and forgets it. */
+    public function remove(School $school): bool
+    {
+        try {
+            $this->client($school)->post('disconnect');
+            $told = true;
+        } catch (PortalException) {
+            $told = false;
+        }
+        $name = $school->name;
+        $school->delete();
+        Event::note('connection', $name.' removed from the console.');
+
+        return $told;
+    }
+
+    private function client(School $school): PortalClient
+    {
+        return new PortalClient($school->url, $school->secret);
+    }
+
+    private function take(School $school, array $answer): void
+    {
+        $was = $school->state;
+        $school->fill([
+            'state' => 'online', 'problem' => null, 'checked_at' => now(), 'online_at' => now(),
+            'managed' => (bool) ($answer['portal']['managed'] ?? false),
+            'portal_type' => $answer['portal']['type'] ?? null,
+            'data' => ['statistics' => $answer['statistics'] ?? [], 'health' => $answer['health'] ?? []],
+        ])->save();
+        if (in_array($was, ['offline', 'problem'], true)) {
+            Event::note('connection', 'The portal is back.', $school);
+        }
+
+        $this->takeFeatures($school, $answer['features'] ?? []);
+        // Someone may have restored an old portal database, or a change was made while it was down.
+        if ($school->managed) {
+            $this->push($school);
+        }
+        $school->unsetRelation('features');
+
+        if ($school->stat('students')) {
+            Snapshot::updateOrCreate(['school_id' => $school->id, 'day' => now()->toDateString()], [
+                'active' => (int) $school->stat('students.active'),
+                'male' => (int) $school->stat('students.gender.male'),
+                'female' => (int) $school->stat('students.gender.female'),
+                'staff' => (int) $school->stat('staff.active'),
+                'users_7d' => (int) $school->stat('usage.users_7d'),
+            ]);
+        }
+    }
+
+    private function takeFeatures(School $school, array $features): void
+    {
+        $have = $school->features()->get()->keyBy('key');
+        $keys = [];
+        foreach (array_values($features) as $i => $f) {
+            if (! isset($f['key'], $f['on'])) {
+                continue;
+            }
+            $keys[] = $f['key'];
+            $row = $have[$f['key']] ?? new SchoolFeature(['school_id' => $school->id, 'key' => $f['key'], 'wanted' => (bool) $f['on']]);
+            $row->fill([
+                'actual' => (bool) $f['on'], 'position' => $i, 'label' => mb_substr($f['label'] ?? $f['key'], 0, 120),
+                'group' => mb_substr($f['group'] ?? 'Other', 0, 60), 'about' => mb_substr($f['about'] ?? '', 0, 250),
+            ]);
+            // While the portal runs its own switches, the console only shows them.
+            if (! $school->managed) {
+                $row->wanted = $row->actual;
+            }
+            $row->save();
+        }
+        if ($keys) {
+            $school->features()->whereNotIn('key', $keys)->delete();
+        }
+    }
+
+    private function failed(School $school, PortalException $e): void
+    {
+        $state = $e->reached ? 'problem' : 'offline';
+        if ($school->state !== $state) {
+            Event::note('connection', $state === 'offline' ? 'The portal went offline.' : 'The portal has a problem.', $school, $e->getMessage());
+        }
+        $school->update(['state' => $state, 'problem' => mb_substr($e->getMessage(), 0, 250), 'checked_at' => now()]);
+    }
+}
