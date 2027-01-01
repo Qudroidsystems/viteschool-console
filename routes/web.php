@@ -7,6 +7,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PeopleController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SchoolController;
+use App\Http\Controllers\WebsiteController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('sign-in', [AuthController::class, 'show'])->name('login');
@@ -24,6 +25,28 @@ Route::middleware(['auth', 'can.do'])->group(function () {
 
     Route::middleware('can.do:switch')->group(function () {
         Route::post('features/switch', [FeatureController::class, 'switch'])->name('features.switch');
+    });
+
+    Route::middleware('can.do:site')->prefix('website')->name('website')->controller(WebsiteController::class)->where(['type' => '[a-z][a-z-]*', 'id' => '[\w-]+'])->group(function () {
+        Route::get('/', 'index');
+        Route::middleware('can.do:own')->group(function () {
+            Route::get('connection', 'connection')->name('.connection');
+            Route::post('connection', 'connect')->name('.connect')->middleware('throttle:20,1');
+            Route::delete('connection', 'disconnect')->name('.disconnect');
+            Route::get('settings', 'settings')->name('.settings');
+            Route::post('settings', 'saveSettings')->name('.settings.save');
+            Route::delete('enquiries/{id}', 'deleteEnquiry')->name('.enquiry.delete');
+            Route::delete('content/{type}/{id}', 'destroy')->name('.destroy');
+        });
+        Route::get('enquiries', 'enquiries')->name('.enquiries');
+        Route::get('enquiries/{id}', 'enquiry')->name('.enquiry');
+        Route::post('enquiries/{id}', 'saveEnquiry')->name('.enquiry.save');
+        Route::get('content/{type}', 'type')->name('.type');
+        Route::get('content/{type}/new', 'create')->name('.create');
+        Route::post('content/{type}', 'save')->name('.store');
+        Route::get('content/{type}/{id}', 'edit')->name('.edit');
+        Route::post('content/{type}/{id}', 'save')->name('.save');
+        Route::post('content/{type}/{id}/switch', 'switch')->name('.switch');
     });
 
     Route::middleware('can.do:money')->controller(BillingController::class)->group(function () {

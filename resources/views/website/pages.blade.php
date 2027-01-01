@@ -1,0 +1,2 @@
+@php $at = (int) ($list['page'] ?? 1); $of = (int) ($list['pages'] ?? 1); @endphp
+@if ($of > 1)<nav class="pager" aria-label="Pages">@if ($at > 1)<a class="btn line" href="{{ request()->fullUrlWithQuery(['page' => $at - 1]) }}">Previous</a>@endif<span>Page {{ $at }} of {{ $of }}</span>@if ($at < $of)<a class="btn line" href="{{ request()->fullUrlWithQuery(['page' => $at + 1]) }}">Next</a>@endif</nav>@endif

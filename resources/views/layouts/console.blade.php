@@ -10,6 +10,7 @@
 <li><a href="{{ route('home') }}" @if (request()->routeIs('home')) aria-current="page" @endif>{{ Icons::svg('chart-column', 20) }}Overview</a></li>
 <li><a href="{{ route('features') }}" @if (request()->routeIs('features')) aria-current="page" @endif>{{ Icons::svg('list-checks', 20) }}Features</a></li>
 @if (auth()->user()->canSeeMoney())<li><a href="{{ route('billing') }}" @if (request()->routeIs('billing*')) aria-current="page" @endif>{{ Icons::svg('wallet', 20) }}Billing</a></li>@endif
+@if (auth()->user()->canEditSite())<li><a href="{{ route('website') }}" @if (request()->routeIs('website*')) aria-current="page" @endif>{{ Icons::svg('globe', 20) }}Website</a></li>@endif
 <li><a href="{{ route('reports') }}" @if (request()->routeIs('reports*')) aria-current="page" @endif>{{ Icons::svg('file-text', 20) }}Reports</a></li>
 <li><a href="{{ route('history') }}" @if (request()->routeIs('history')) aria-current="page" @endif>{{ Icons::svg('clock', 20) }}History</a></li></ul>
 <h2>Schools</h2><ul>

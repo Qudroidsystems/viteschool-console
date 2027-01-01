@@ -7,9 +7,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 class User extends Authenticatable
 {
     public const ROLES = [
-        'owner'   => 'Owner: everything, including billing, adding schools and people',
-        'manager' => 'Manager: sees everything, billing too, and switches features',
-        'viewer'  => 'Viewer: looks only, without billing',
+        'owner'   => 'Owner: everything, including billing, website settings, adding schools and people',
+        'manager' => 'Manager: sees everything, billing too, switches features and edits the website',
+        'viewer'  => 'Viewer: looks only, without billing or the website',
     ];
 
     protected $guarded = ['id'];
@@ -27,6 +27,11 @@ class User extends Authenticatable
     }
 
     public function canSeeMoney(): bool
+    {
+        return in_array($this->role, ['owner', 'manager'], true);
+    }
+
+    public function canEditSite(): bool
     {
         return in_array($this->role, ['owner', 'manager'], true);
     }

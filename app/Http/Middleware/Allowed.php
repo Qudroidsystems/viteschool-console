@@ -6,7 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
-/** Signs out someone who was switched off; "can.do:switch" and "can.do:money" need a manager, "can.do:own" an owner. */
+/** Signs out someone who was switched off; "can.do:switch", "can.do:money" and "can.do:site" need a manager, "can.do:own" an owner. */
 class Allowed
 {
     public function handle(Request $request, Closure $next, string $what = 'look')
@@ -19,7 +19,7 @@ class Allowed
             return redirect()->route('login');
         }
         abort_unless(match ($what) {
-            'own' => $user->isOwner(), 'switch' => $user->canSwitch(), 'money' => $user->canSeeMoney(), default => true
+            'own' => $user->isOwner(), 'switch' => $user->canSwitch(), 'money' => $user->canSeeMoney(), 'site' => $user->canEditSite(), default => true
         }, 403, 'Your account cannot do this. Ask an owner of the console.');
 
         return $next($request);

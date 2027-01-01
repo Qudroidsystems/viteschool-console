@@ -24,10 +24,10 @@ class Event extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** Viewers do not see money, so not its history either. */
+    /** Viewers do not see money or the website, so not their history either. */
     public function scopeSeen($query)
     {
-        return Auth::user()?->canSeeMoney() ? $query : $query->where('kind', '!=', 'billing');
+        return Auth::user()?->canSeeMoney() ? $query : $query->whereNotIn('kind', ['billing', 'website']);
     }
 
     public static function note(string $kind, string $text, ?School $school = null, ?string $note = null): void

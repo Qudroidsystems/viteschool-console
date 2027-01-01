@@ -35,7 +35,7 @@ class HomeController extends Controller
         return view('history', [
             'events' => Event::seen()->with('school', 'user')->latest('id')
                 ->when(request('school'), fn ($q, $id) => $q->where('school_id', (int) $id))
-                ->when(in_array(request('kind'), ['feature', 'connection', 'people', 'billing', 'access'], true), fn ($q) => $q->where('kind', request('kind')))
+                ->when(in_array(request('kind'), ['feature', 'connection', 'people', 'billing', 'access', 'website'], true), fn ($q) => $q->where('kind', request('kind')))
                 ->paginate(50)->withQueryString(),
             'schools' => School::orderBy('name')->get(['id', 'name']),
         ]);

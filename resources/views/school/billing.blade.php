@@ -14,7 +14,7 @@
 </div>
 <div class="end gap">@if ($own)<a class="btn" href="{{ route('school.payment', $school) }}">Record a payment</a>@endif<a class="btn line" href="{{ route('school.statement', $school) }}">Statement</a></div>
 <div class="two bill">
-<section class="box"><h2>Price per student</h2><p>A price counts from its term until a later one takes over. Earlier terms keep theirs.</p>
+<section class="box" id="price"><h2>Price per student</h2><p>A price counts from its term until a later one takes over. Earlier terms keep theirs.</p>
 @if ($school->prices->isNotEmpty())<div class="tw gap"><table><thead><tr><th>From</th><th class="n">Price</th><th>Charged on</th>@if ($own)<th></th>@endif</tr></thead><tbody>@foreach ($school->prices->sortByDesc(fn ($p) => $p->session.'|'.$p->term_no) as $p)<tr><td>{{ $starts[$p->session.'|'.$p->term_no] ?? $p->session.', '.(\App\Services\Billing::TERMS[$p->term_no] ?? 'term '.$p->term_no) }}@if ($p->note)<br><span class="small soft">{{ $p->note }}</span>@endif</td><td class="n">{{ Money::show($p->amount) }}</td><td>{{ \App\Models\Price::CHARGE_ON[$p->charge_on] ?? $p->charge_on }}</td>@if ($own)<td><form method="post" action="{{ route('school.price.delete', [$school, $p]) }}">@csrf @method('delete')<button class="lnk" data-sure="Press again">Remove</button></form></td>@endif</tr>@endforeach</tbody></table></div>@endif
 @if ($own)<form class="form gap" method="post" action="{{ route('school.price', $school) }}">@csrf
 <div class="fl"><label for="amount">New price (₦ per student, each term)</label><input id="amount" name="amount" inputmode="decimal" value="{{ old('amount') }}" required maxlength="30" autocomplete="off">@error('amount')<span class="err">{{ $message }}</span>@enderror</div>

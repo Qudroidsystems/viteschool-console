@@ -31,7 +31,7 @@
 @foreach ($rows as $r)
 @php $s = $r['school']; $t = $r['term']; @endphp
 <tr><td><a class="who" href="{{ route('school.billing', $s) }}">@include('partials.logo', ['school' => $s])<span><b>{{ $s->name }}</b><small>{{ $t ? $t['term']->label() : 'Nothing in '.$session }}</small></span></a></td>
-<td data-l="Students">@if ($t){{ number_format($t['count']) }} charged{{ isset($t['price']) ? ' at '.Money::show($t['price']) : ', no price set' }}<br>@endif @if ($s->stat('students'))<span class="small soft">{{ number_format($s->stat('students.active', 0)) }} active, {{ number_format($s->stat('students.inactive', 0)) }} not active, {{ number_format($s->stat('students.left', 0)) }} left</span>@endif</td>
+<td data-l="Students">@if ($t){{ number_format($t['count']) }} charged{{ isset($t['price']) ? ' at '.Money::show($t['price']) : ', no price set' }}@if (auth()->user()->isOwner()) <a class="small" href="{{ route('school.billing', $s) }}#price" aria-label="{{ isset($t['price']) ? 'Change' : 'Set' }} the price for {{ $s->name }}">{{ isset($t['price']) ? 'Change price' : 'Set price' }}</a>@endif<br>@endif @if ($s->stat('students'))<span class="small soft">{{ number_format($s->stat('students.active', 0)) }} active, {{ number_format($s->stat('students.inactive', 0)) }} not active, {{ number_format($s->stat('students.left', 0)) }} left</span>@endif</td>
 <td class="n" data-l="Latest term">{{ isset($t['charge']) ? Money::show($t['charge']) : 'None' }}@if ($t)<br><span class="small">@include('billing.paid', ['state' => $t['state']])</span>@endif</td>
 <td class="n" data-l="Whole session">{{ Money::show($r['session']['total'] ?? 0) }}</td>
 <td class="n" data-l="Paid">{{ Money::show($r['session']['paid'] ?? 0) }}</td>

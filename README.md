@@ -55,6 +55,12 @@ Updating a console that is already running: upload the files, then run `php arti
 
 `GET /api/public/schools` gives the website the name, portal type, motto, town, address, phone, email, website, logo and portal address of every school on the console. It needs no sign-in, so nothing else is in it. Under a school's **Settings**, an owner can correct these details or take the school off the website.
 
+## Editing the public website
+
+**Website** changes the content of the public website: apps, features, news, guides, pricing, testimonials, pages, settings and enquiries. Make a console code in the website's admin under **Settings** and paste it there. Owners and managers edit; only owners change settings or delete.
+
+The content and the enquiries stay on the website, so it keeps working when the console is down. The website says which fields it has, and the forms here follow. Billing is never sent to it.
+
 ## Closing a portal
 
 An owner can close a whole portal under **Portal health**, and open it again. Nobody at the school gets in meanwhile, its admins included, on the web or in the app. This is separate from the portal's own maintenance mode, which the school controls.
