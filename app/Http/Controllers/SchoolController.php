@@ -9,6 +9,7 @@ use App\Services\PortalClient;
 use App\Services\PortalException;
 use App\Services\SchoolSync;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class SchoolController extends Controller
@@ -61,6 +62,24 @@ class SchoolController extends Controller
         $school->update($request->validate(['name' => 'required|string|max:150']));
 
         return back()->with('ok', 'Saved.');
+    }
+
+    /** What the public website shows. A field left empty, or the same as the portal's, follows the portal. */
+    public function website(Request $request, School $school)
+    {
+        $data = $request->validate([
+            'listed' => 'required|boolean', 'motto' => 'nullable|string|max:255', 'town' => 'nullable|string|max:100', 'address' => 'nullable|string|max:255',
+            'phone' => 'nullable|string|max:80', 'email' => 'nullable|email|max:255', 'website' => 'nullable|url:http,https|max:255',
+        ]);
+        $was = $school->listed;
+        $portal = $school->portalDetails();
+        $school->update(['listed' => (bool) $data['listed'], 'public_id' => $school->public_id ?? strtolower(Str::random(16)),
+            'site' => array_filter(array_intersect_key($data, array_flip(School::SITE)), fn ($v, $k) => filled($v) && $v !== $portal[$k], ARRAY_FILTER_USE_BOTH) ?: null]);
+        if ($was !== $school->listed) {
+            Event::note('connection', $school->listed ? 'Shown on the public website.' : 'Taken off the public website.', $school);
+        }
+
+        return back()->with('ok', $school->listed ? 'Saved. The website shows it the next time it updates its list.' : 'Saved. The website drops this school the next time it updates its list.');
     }
 
     public function reconnect(Request $request, School $school)

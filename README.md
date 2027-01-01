@@ -51,6 +51,10 @@ If a portal is down, the switch waits and is sent at the next check. Portals wit
 
 Updating a console that is already running: upload the files, then run `php artisan migrate --force` and `php artisan optimize:clear`.
 
+## Schools on the public website
+
+`GET /api/public/schools` gives the website the name, portal type, motto, town, address, phone, email, website, logo and portal address of each school an owner has chosen to show. It needs no sign-in, so nothing else is in it. The choice is under a school's **Settings** and starts off; the details can be corrected there too.
+
 ## Closing a portal
 
 An owner can close a whole portal under **Portal health**, and open it again. Nobody at the school gets in meanwhile, its admins included, on the web or in the app. This is separate from the portal's own maintenance mode, which the school controls.

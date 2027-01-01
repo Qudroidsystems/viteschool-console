@@ -223,4 +223,37 @@ class ConsoleTest extends TestCase
         $this->assertFalse($s->fresh()->closed_wanted);
         $this->get("/schools/$s->id/health")->assertOk()->assertSee('Upload the latest portal update');
     }
+
+    public function test_the_website_gets_public_details_only(): void
+    {
+        $s = $this->school();
+        $s->update(['data' => ['statistics' => ['students' => ['active' => 30], 'school' => ['name' => 'x', 'motto' => '<b>Learn</b> well', 'phones' => ['0801', '0802'], 'email' => 'bad', 'website' => 'javascript:alert(1)', 'logo' => 'https://portal.example.test/storage/l.png']]]]);
+        $this->assertNotNull($s->fresh()->details_at);
+        $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(0, 'schools'); // off until an owner turns it on
+        $this->travel(1)->hours();
+        $at = $s->fresh()->details_at;
+        $s->fresh()->update(['checked_at' => now()]);
+        $this->assertEquals($at, $s->fresh()->details_at); // a check alone is not a change
+
+        $this->put("/schools/$s->id/website", ['listed' => 1, 'town' => 'Kabba', 'motto' => 'Learn well', 'phone' => '0803', 'website' => 'javascript:x'])->assertSessionHasErrors('website');
+        $this->put("/schools/$s->id/website", ['listed' => 1, 'town' => 'Kabba', 'motto' => 'Learn well', 'phone' => '0803'])->assertSessionHasNoErrors();
+        $this->assertSame(['town' => 'Kabba', 'phone' => '0803'], $s->fresh()->site);
+        $this->get("/schools/$s->id/settings")->assertOk()->assertSee('On the public website');
+
+        $id = $s->fresh()->public_id;
+        $this->post('/sign-out');
+        $row = $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(1, 'schools')->json('schools.0');
+        $this->assertSame(['id', 'name', 'type', 'motto', 'town', 'address', 'phone', 'email', 'website', 'logo', 'portal', 'updated_at'], array_keys($row));
+        $this->assertSame(['Learn well', 'Kabba', '0803', null, null, self::URL], [$row['motto'], $row['town'], $row['phone'], $row['email'], $row['website'], $row['portal']]);
+        $this->assertSame([$id, 'topclass', 'https://portal.example.test/storage/l.png'], [$row['id'], $row['type'], $row['logo']]);
+        $d = $s->fresh()->data;
+        $d['statistics']['school']['logo'] = 'https://elsewhere.example.test/l.png';
+        $s->fresh()->update(['data' => $d]);
+        $this->assertNull($s->fresh()->details()['logo']);
+
+        $this->put("/schools/$s->id/website", ['listed' => 0])->assertRedirect('/sign-in');
+        $this->actingAs($this->person('manager'))->put("/schools/$s->id/website", ['listed' => 0])->assertForbidden();
+        $this->actingAs(User::where('role', 'owner')->first())->put("/schools/$s->id/website", ['listed' => 0]);
+        $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(0, 'schools');
+    }
 }

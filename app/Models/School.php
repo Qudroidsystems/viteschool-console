@@ -15,6 +15,9 @@ class School extends Model
     /** Checked again when someone opens a page and the numbers are older than this (minutes). */
     public const FRESH = 10;
 
+    /** Details an owner can type over what the portal sends. */
+    public const SITE = ['motto', 'town', 'address', 'phone', 'email', 'website'];
+
     protected $guarded = ['id'];
 
     protected $hidden = ['secret', 'key_id'];
@@ -23,7 +26,57 @@ class School extends Model
         'secret' => 'encrypted', 'data' => 'array', 'managed' => 'boolean',
         'checked_at' => 'datetime', 'online_at' => 'datetime',
         'closed_wanted' => 'boolean', 'closed_actual' => 'boolean', 'closed_at' => 'datetime',
+        'listed' => 'boolean', 'site' => 'array', 'details_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $school) {
+            // Not there before php artisan migrate has run
+            if ($school->exists && array_key_exists('details_at', $school->getAttributes())
+                && (new self)->setRawAttributes($school->getRawOriginal())->details() !== $school->details()) {
+                $school->details_at = now();
+            }
+        });
+    }
+
+    /** What the portal says about the school itself, cleaned for the public website. */
+    public function portalDetails(): array
+    {
+        $text = fn ($v, int $max = 255) => is_scalar($v) && trim(strip_tags((string) $v)) !== '' ? mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags((string) $v))), 0, $max) : null;
+        $link = function ($v) use ($text) {
+            $v = $text($v);
+            if ($v && ! preg_match('#^[a-z][a-z0-9+.-]*:#i', $v)) {
+                $v = 'https://'.$v;
+            }
+
+            return $v && preg_match('#^https?://#i', $v) && filter_var($v, FILTER_VALIDATE_URL) ? $v : null;
+        };
+        $phones = array_filter(array_map(fn ($p) => $text($p, 40), array_filter((array) $this->stat('school.phones', []), 'is_scalar')));
+        $email = $text($this->stat('school.email'));
+
+        return [
+            'motto' => $text($this->stat('school.motto')), 'town' => null, 'address' => $text($this->stat('school.address')),
+            'phone' => $text(implode(', ', $phones), 80), 'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ?: null,
+            'website' => $link($this->stat('school.website')), 'logo' => $this->publicLogo($link($this->stat('school.logo'))),
+        ];
+    }
+
+    /** Only over https, and from the portal or from here. The website refuses any other. */
+    private function publicLogo(?string $url): ?string
+    {
+        $host = fn ($u) => strtolower((string) parse_url((string) $u, PHP_URL_HOST));
+
+        return $url && str_starts_with(strtolower($url), 'https://') && in_array($host($url), [$host($this->url), $host(config('app.url'))], true) ? $url : null;
+    }
+
+    /** Everything the public website is given. Nothing else about a school may go in here. */
+    public function details(): array
+    {
+        $typed = array_filter(Arr::only($this->site ?? [], self::SITE), 'filled');
+
+        return ['name' => $this->name, 'type' => $this->portal_type] + array_replace($this->portalDetails(), $typed) + ['portal' => $this->url];
+    }
 
     public function features()
     {

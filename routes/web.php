@@ -55,6 +55,7 @@ Route::middleware(['auth', 'can.do'])->group(function () {
         Route::post('schools', [SchoolController::class, 'store'])->name('school.store');
         Route::get('schools/{school}/settings', [SchoolController::class, 'settings'])->name('school.settings');
         Route::put('schools/{school}', [SchoolController::class, 'update'])->name('school.update');
+        Route::put('schools/{school}/website', [SchoolController::class, 'website'])->name('school.website');
         Route::post('schools/{school}/connect', [SchoolController::class, 'reconnect'])->name('school.reconnect');
         Route::delete('schools/{school}', [SchoolController::class, 'destroy'])->name('school.destroy');
 
