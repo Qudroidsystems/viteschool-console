@@ -31,12 +31,33 @@ From then on the switches are changed here, and the portal's Module Access page 
 - **Overview**: every school, whether its portal answers, active students, boys and girls, growth, staff, features that are off, and anything that needs a look.
 - **A school**: numbers, growth by term, class sizes, attendance, use of the portal, health (cron, backups, waiting database updates, failed jobs), features, history.
 - **Features**: every feature against every school, one switch each, or all schools at once.
-- **People**: owners do everything, managers also switch features, viewers only look.
+- **Billing**: the price per student at each school, what each term and session comes to, payments, receipts, statements and downloads for Excel.
+- **Reports**: summary, enrolment, class sizes, income, payments, money owed, portal health and activity, for one school or all. Print, save as PDF or open in Excel.
+- **People**: owners do everything, managers see everything and switch features, viewers look only and do not see billing.
 
 Only totals leave a portal: no names, scores or payments.
 
 A feature that is off disappears from the menu, and its pages and app calls are refused. Nothing is deleted. Payments already started, checks on issued documents and exams already taken offline always get through.
 If a portal is down, the switch waits and is sent at the next check. Portals with a working cron also ask once an hour.
+
+## Billing
+
+- A price counts from its term until a later one takes over, so a rise never changes earlier terms. It is charged on active students, or on everyone enrolled.
+- The present term follows the portal's numbers. They stop moving when the next term starts. Terms from before the console was connected use the number enrolled.
+- **Change** beside a term sets an agreed number of students, a discount or an extra charge.
+- A payment for a term goes there first. Everything else covers the oldest debt, and the rest waits as credit.
+- **Mark paid** beside a term, or for a whole session, once the money is confirmed. Whatever is not recorded yet is saved as a payment, and the amount is fixed from then on. Cancelling a payment takes the mark off the terms it no longer covers.
+- Payments are never deleted. A wrong one is cancelled with a reason. They stay in the payment history when a school is removed.
+
+Updating a console that is already running: upload the files, then run `php artisan migrate --force` and `php artisan optimize:clear`.
+
+## Closing a portal
+
+An owner can close a whole portal under **Portal health**, and open it again. Nobody at the school gets in meanwhile, its admins included, on the web or in the app. This is separate from the portal's own maintenance mode, which the school controls.
+
+The public website, payments already started, exams taken offline and checks on issued documents keep working. If the portal is down, it is closed or opened at the next check.
+
+The portal needs its latest update first: upload its files, then run `php artisan migrate --force` and `php artisan optimize:clear` there. If a console is lost for good, `php artisan console:key --release` on the portal's server opens it.
 
 ## Put it on a server
 

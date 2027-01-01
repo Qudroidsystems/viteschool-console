@@ -22,6 +22,7 @@ class School extends Model
     protected $casts = [
         'secret' => 'encrypted', 'data' => 'array', 'managed' => 'boolean',
         'checked_at' => 'datetime', 'online_at' => 'datetime',
+        'closed_wanted' => 'boolean', 'closed_actual' => 'boolean', 'closed_at' => 'datetime',
     ];
 
     public function features()
@@ -32,6 +33,21 @@ class School extends Model
     public function snapshots()
     {
         return $this->hasMany(Snapshot::class)->orderBy('day');
+    }
+
+    public function prices()
+    {
+        return $this->hasMany(Price::class);
+    }
+
+    public function terms()
+    {
+        return $this->hasMany(SchoolTerm::class);
+    }
+
+    public function payments()
+    {
+        return $this->hasMany(Payment::class)->orderBy('paid_on')->orderBy('id');
     }
 
     public function events()
@@ -60,6 +76,12 @@ class School extends Model
     public function host(): string
     {
         return preg_replace('#^https?://#', '', $this->url);
+    }
+
+    /** Closed or opened here, but the portal has not taken it yet. */
+    public function closingWaits(): bool
+    {
+        return $this->managed && $this->closed_actual !== null && $this->closed_wanted !== $this->closed_actual;
     }
 
     public function stale(): bool
@@ -91,13 +113,18 @@ class School extends Model
     public function concerns(): array
     {
         $out = [];
+        if ($this->closed_wanted) {
+            $out[] = ['warn', $this->closingWaits() ? 'You closed this portal, but it has not taken that yet. It is still open.' : 'This portal is closed from the console. Nobody at the school can use it until an owner opens it again.'];
+        } elseif ($this->closingWaits()) {
+            $out[] = ['bad', 'You opened this portal again, but it has not taken that yet. It is still closed.'];
+        }
         if (in_array($this->state, ['offline', 'problem'], true)) {
             $since = $this->online_at ? ' Last good answer '.$this->online_at->diffForHumans().'.' : '';
 
-            return [['bad', $this->problem.$since]];
+            return [...$out, ['bad', $this->problem.$since]];
         }
         if ($this->state === 'new') {
-            return [];
+            return $out;
         }
         if (! $this->managed) {
             $out[] = ['bad', 'The portal took back control of its switches. Changes made here do not reach it.'];

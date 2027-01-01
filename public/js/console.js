@@ -19,6 +19,43 @@
     if (img.complete && !img.naturalWidth) swap(); else img.onerror = swap;
   });
 
+  $$('[data-print]').forEach(b => { b.onclick = () => print(); });
+
+  // Reports: only the choices that the chosen report uses
+  const picks = $$('.rep [name=kind]');
+  const fit = () => { const k = picks.find(p => p.checked); $$('.rep [data-for]').forEach(d => { d.hidden = !k || !d.dataset.for.split(' ').includes(k.value); }); };
+  picks.forEach(p => { p.onchange = fit; }); fit();
+
+  // ── Statistics come alive when they are first seen. Papers, print and "reduce motion" stay still ──
+  let still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  try { still = still || !!sessionStorage.getItem('still'); sessionStorage.removeItem('still'); } catch (e) { /* no storage: animate */ }
+  const counting = new Map();
+  const count = el => {
+    const text = el.textContent, m = text.match(/^([-+₦]*)(\d[\d,]*)(\.\d+)?(%| GB)?$/);
+    if (!m) return;
+    const to = +m[2].replace(/,/g, ''), ms = 900; let t0;
+    if (!to) return;
+    el.setAttribute('aria-label', text); el.style.minWidth = el.offsetWidth + 'px'; counting.set(el, text);
+    const step = t => {
+      if (!counting.has(el)) return;
+      t0 ??= t; const k = Math.min(1, (t - t0) / ms);
+      if (k === 1) return settle(el);
+      el.textContent = m[1] + Math.round(to * (1 - (1 - k) ** 3)).toLocaleString('en') + (m[4] || '');
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const settle = el => { el.textContent = counting.get(el); counting.delete(el); el.style.minWidth = ''; el.removeAttribute('aria-label'); };
+  const moving = still ? [] : $$('.nums b,.bars em,.bars .fill,.split,.rows tbody tr,.facts dd,.chart').filter(el => !el.closest('.paper'));
+  const alive = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    alive.unobserve(e.target); e.target.classList.remove('pre');
+    if (e.target.matches('.nums b,.bars em,.facts dd')) count(e.target);
+    else { e.target.classList.add('go'); setTimeout(() => e.target.classList.remove('go'), 1500); } // once, not on every redraw
+  }));
+  moving.forEach(el => { if (!el.matches('.nums b,.bars em,.facts dd')) el.classList.add('pre'); alive.observe(el); });
+  addEventListener('beforeprint', () => { [...counting.keys()].forEach(settle); moving.forEach(el => el.classList.remove('pre', 'go')); });
+
   // Removing asks for a second press
   document.addEventListener('submit', e => {
     const b = $('[data-sure]', e.target);
@@ -42,7 +79,7 @@
         try { if ((await post(u)).checked) fresh = true; } catch (e) { /* one school must not stop the others */ }
       }
       if (word) word.hidden = true;
-      if (!busy && !$('dialog[open]') && fresh) location.reload();
+      if (!busy && !$('dialog[open]') && fresh) { try { sessionStorage.setItem('still', '1'); } catch (e) { /* only skips an effect */ } location.reload(); }
     })();
   }
 
@@ -143,8 +180,8 @@
     d.lines.forEach((l, s) => {
       let path = '', pen = false;
       l.values.forEach((v, i) => { if (v === null) { pen = false; return; } path += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; pen = true; });
-      if (d.lines.length === 1) make('path', { d: `${path}L${x(n - 1)} ${y(0)}L${x(l.values.findIndex(v => v !== null))} ${y(0)}Z`, fill: colour(s), opacity: .1 }, svg);
-      make('path', { d: path, fill: 'none', stroke: colour(s), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+      if (d.lines.length === 1) make('path', { class: 'area', d: `${path}L${x(n - 1)} ${y(0)}L${x(l.values.findIndex(v => v !== null))} ${y(0)}Z`, fill: colour(s), opacity: .1 }, svg);
+      make('path', { class: 'line', pathLength: 1, d: path, fill: 'none', stroke: colour(s), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
       const last = l.values.findLastIndex(v => v !== null);
       if (last >= 0) { make('circle', { cx: x(last), cy: y(l.values[last]), r: 4.5, fill: colour(s), stroke: '#fff', 'stroke-width': 2 }, svg); ends.push({ v: l.values[last], at: y(l.values[last]), x: x(last) }); }
     });

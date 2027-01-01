@@ -32,7 +32,7 @@ class SchoolController extends Controller
 
     public function history(School $school)
     {
-        return view('school.history', ['school' => $school, 'events' => $school->events()->with('user')->paginate(50)]);
+        return view('school.history', ['school' => $school, 'events' => $school->events()->seen()->with('user')->paginate(50)]);
     }
 
     public function create()
@@ -91,12 +91,32 @@ class SchoolController extends Controller
             : ($ok ? back()->with('ok', 'The numbers are up to date.') : back()); // the page itself says what is wrong
     }
 
+    /** Closes the portal to everyone at the school, or opens it again. */
+    public function access(Request $request, School $school)
+    {
+        $data = $request->validate(['open' => 'required|boolean', 'message' => 'nullable|string|max:300', 'reason' => 'nullable|string|max:200']);
+        $open = (bool) $data['open'];
+        if (! $open && (! $school->managed || $school->closed_actual === null)) {
+            throw ValidationException::withMessages(['access' => $school->managed
+                ? 'This portal cannot be closed yet. Upload the latest portal update to it, then press Check now.'
+                : 'The portal took back control, so it cannot be closed from here. Connect it again first.']);
+        }
+        $problem = $this->sync->access($school, $open, $data['message'] ?? null, $data['reason'] ?? null);
+
+        return back()->with($problem ? 'bad' : 'ok', $problem
+            ? $problem.' The console will keep trying. Until then the portal stays '.($open ? 'closed' : 'open').'.'
+            : ($open ? 'The portal is open again.' : 'The portal is closed. Nobody at the school can use it until you open it.'));
+    }
+
     public function destroy(School $school)
     {
+        if ($school->closed_wanted) {
+            return back()->with('bad', 'This portal is closed. Open it again under Portal health before you remove the school, or it stays closed.');
+        }
         $name = $school->name;
         $told = $this->sync->remove($school);
 
-        return redirect()->route('home')->with('ok', $name.' is removed. '.($told
+        return redirect()->route('home')->with('ok', $name.' is removed. Its payments stay in the payment history. '.($told
             ? 'Its switches stay as they are and can now be changed on the portal.'
             : 'The portal did not answer, so it still thinks the console is in charge. On the portal run: php artisan console:key --release'));
     }

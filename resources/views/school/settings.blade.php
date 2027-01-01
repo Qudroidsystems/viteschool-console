@@ -8,6 +8,6 @@
 <div class="fl"><label for="code">New connection code <span class="soft" style="font-weight:400">(leave empty to use the one we have)</span></label><textarea id="code" name="code" spellcheck="false" autocomplete="off" @error('code') aria-invalid="true" @enderror>{{ old('code') }}</textarea>@error('code')<span class="err" role="alert">{{ $message }}</span>@enderror
 <span class="help">On the portal: Module Access, Make a connection code. While the portal still counts itself as connected, first run <code>php artisan console:key</code> there.</span></div>
 <div><button class="btn">Connect again</button></div></form></section>
-<section class="box gap"><h2>Remove this school</h2><p>The console forgets its numbers and history. The portal keeps working, and its switches stay as they are.</p>
+<section class="box gap"><h2>Remove this school</h2><p>The console forgets its numbers, prices and history. Payments stay in the payment history. The portal keeps working, and its switches stay as they are.</p>
 <form class="gap" method="post" action="{{ route('school.destroy', $school) }}">@csrf @method('delete')<button class="btn red" data-sure="Press again to remove {{ $school->name }}">Remove from the console</button></form></section>
 @endsection

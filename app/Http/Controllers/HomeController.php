@@ -26,16 +26,16 @@ class HomeController extends Controller
             ],
             'concerns' => $schools->mapWithKeys(fn ($s) => [$s->id => $s->concerns()])->filter(),
             'growth' => Growth::compare($counted),
-            'events' => Event::with('school', 'user')->latest('id')->limit(6)->get(),
+            'events' => Event::seen()->with('school', 'user')->latest('id')->limit(6)->get(),
         ]);
     }
 
     public function history()
     {
         return view('history', [
-            'events' => Event::with('school', 'user')->latest('id')
+            'events' => Event::seen()->with('school', 'user')->latest('id')
                 ->when(request('school'), fn ($q, $id) => $q->where('school_id', (int) $id))
-                ->when(in_array(request('kind'), ['feature', 'connection', 'people'], true), fn ($q) => $q->where('kind', request('kind')))
+                ->when(in_array(request('kind'), ['feature', 'connection', 'people', 'billing', 'access'], true), fn ($q) => $q->where('kind', request('kind')))
                 ->paginate(50)->withQueryString(),
             'schools' => School::orderBy('name')->get(['id', 'name']),
         ]);

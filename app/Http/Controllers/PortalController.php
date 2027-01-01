@@ -23,7 +23,8 @@ class PortalController extends Controller
             return response()->json(['ok' => false, 'message' => 'Unknown portal.'], 401);
         }
 
-        $body = json_encode(['ok' => true, 'features' => (object) $school->features->mapWithKeys(fn ($f) => [$f->key => (int) $f->wanted])->all()]);
+        $body = json_encode(['ok' => true, 'features' => (object) $school->features->mapWithKeys(fn ($f) => [$f->key => (int) $f->wanted])->all(),
+            'access' => ['open' => ! $school->closed_wanted, 'message' => $school->closed_message]]);
 
         return response($body, 200, [
             'Content-Type' => 'application/json',

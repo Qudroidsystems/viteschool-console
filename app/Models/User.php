@@ -7,9 +7,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 class User extends Authenticatable
 {
     public const ROLES = [
-        'owner'   => 'Owner: everything, including adding schools and people',
-        'manager' => 'Manager: sees everything and switches features',
-        'viewer'  => 'Viewer: looks only',
+        'owner'   => 'Owner: everything, including billing, adding schools and people',
+        'manager' => 'Manager: sees everything, billing too, and switches features',
+        'viewer'  => 'Viewer: looks only, without billing',
     ];
 
     protected $guarded = ['id'];
@@ -24,6 +24,11 @@ class User extends Authenticatable
     public function isOwner(): bool
     {
         return $this->role === 'owner';
+    }
+
+    public function canSeeMoney(): bool
+    {
+        return in_array($this->role, ['owner', 'manager'], true);
     }
 
     public function canSwitch(): bool

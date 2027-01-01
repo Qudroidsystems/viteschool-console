@@ -58,7 +58,7 @@ class Growth
         return $session.' T'.self::number($g['term']);
     }
 
-    private static function number(string $term): int
+    public static function number(string $term): int
     {
         return match (true) {
             (bool) preg_match('/first|1/i', $term) => 1,

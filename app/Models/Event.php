@@ -24,6 +24,12 @@ class Event extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** Viewers do not see money, so not its history either. */
+    public function scopeSeen($query)
+    {
+        return Auth::user()?->canSeeMoney() ? $query : $query->where('kind', '!=', 'billing');
+    }
+
     public static function note(string $kind, string $text, ?School $school = null, ?string $note = null): void
     {
         self::create(['kind' => $kind, 'text' => mb_strimwidth($text, 0, 250, '…'), 'note' => $note ? mb_strimwidth($note, 0, 250, '…') : null, 'school_id' => $school?->id, 'user_id' => Auth::id()]);

@@ -92,6 +92,32 @@ class SchoolSync
         return $school->features()->get()->contains->waiting() ? 'The portal did not accept every switch.' : null;
     }
 
+    /**
+     * Closes the whole portal, or opens it again. Saved here first, so a portal
+     * that is down gets it at the next check. Returns what went wrong, or null.
+     */
+    public function access(School $school, bool $open, ?string $message = null, ?string $reason = null): ?string
+    {
+        $school->update(['closed_wanted' => ! $open, 'closed_message' => $open ? null : $message, 'closed_at' => $open ? null : ($school->closed_at ?? now())]);
+        Event::note('access', $open ? 'Portal opened again.' : 'Portal closed.', $school, $reason);
+
+        return $this->pushAccess($school);
+    }
+
+    private function pushAccess(School $school): ?string
+    {
+        try {
+            $answer = $this->client($school)->post('access', ['open' => ! $school->closed_wanted, 'message' => $school->closed_message, 'by' => Auth::user()?->name]);
+        } catch (PortalException $e) {
+            Log::warning('Access not delivered', ['school' => $school->id, 'problem' => $e->getMessage()]);
+
+            return $e->getMessage();
+        }
+        $school->update(['closed_actual' => ! ($answer['access']['open'] ?? true)]);
+
+        return $school->closingWaits() ? 'The portal did not accept it.' : null;
+    }
+
     /** Lets go of a portal and forgets it. */
     public function remove(School $school): bool
     {
@@ -131,6 +157,12 @@ class SchoolSync
         if ($school->managed) {
             $this->push($school);
         }
+        $access = $answer['portal']['access'] ?? null; // missing on portals without the access update
+        $school->update(['closed_actual' => $access === null ? null : ! ($access['open'] ?? true)]
+            + ($school->managed ? [] : ['closed_wanted' => false, 'closed_message' => null, 'closed_at' => null])); // a portal that took back control is open
+        if ($school->closingWaits() || ($school->closed_actual && ($access['message'] ?? null) !== $school->closed_message)) {
+            $this->pushAccess($school);
+        }
         $school->unsetRelation('features');
 
         if ($school->stat('students')) {
@@ -141,6 +173,11 @@ class SchoolSync
                 'staff' => (int) $school->stat('staff.active'),
                 'users_7d' => (int) $school->stat('usage.users_7d'),
             ]);
+        }
+        try {
+            Billing::count($school);
+        } catch (\Throwable $e) {
+            report($e); // billing must never stop the switches, for example before php artisan migrate has run
         }
     }
 

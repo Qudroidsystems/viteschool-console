@@ -1,1 +1,1 @@
-<span class="state"><span class="dot {{ $school->state }}"></span>{{ \App\Models\School::STATES[$school->state] }}</span>
+<span class="state"><span class="dot {{ $school->state }}"></span>{{ \App\Models\School::STATES[$school->state] }}</span>@if ($school->closed_wanted || $school->closed_actual) <span class="shut">{{ $school->closingWaits() ? ($school->closed_wanted ? 'Closing' : 'Opening') : 'Closed' }}</span>@endif

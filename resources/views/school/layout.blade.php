@@ -8,7 +8,7 @@
 <div class="end"><a class="btn line" href="{{ $school->url }}" target="_blank" rel="noopener">{{ Icons::svg('external-link', 19) }}Open portal</a>
 <form method="post" action="{{ route('school.check', $school) }}">@csrf<button class="btn line">{{ Icons::svg('refresh-cw', 19) }}Check now</button></form></div></div>
 <nav class="tabs" aria-label="{{ $school->name }}">
-@foreach (array_filter([['school', 'Numbers', 0], ['school.features', 'Features', $off, 'off'], ['school.health', 'Portal health', $look, 'to look at'], ['school.history', 'History', 0], auth()->user()->isOwner() ? ['school.settings', 'Settings', 0] : null]) as $t)
+@foreach (array_filter([['school', 'Numbers', 0], ['school.features', 'Features', $off, 'off'], ['school.health', 'Portal health', $look, 'to look at'], auth()->user()->canSeeMoney() ? ['school.billing', 'Billing', 0] : null, ['school.history', 'History', 0], auth()->user()->isOwner() ? ['school.settings', 'Settings', 0] : null]) as $t)
 <a href="{{ route($t[0], $school) }}" @if ($here === $t[0]) aria-current="page" @endif>{{ $t[1] }}@if ($t[2])<span class="count">{{ $t[2] }} {{ $t[3] }}</span>@endif</a>
 @endforeach</nav>
 @if (in_array($school->state, ['offline', 'problem']))<div class="bad" role="alert">{{ $school->problem }}{{ $school->online_at ? ' You are seeing the numbers from '.$school->online_at->diffForHumans().'.' : '' }}</div>@endif

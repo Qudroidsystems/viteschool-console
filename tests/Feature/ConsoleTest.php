@@ -26,6 +26,9 @@ class ConsoleTest extends TestCase
 
     private bool $managed = true;
 
+    /** Null: a portal without the access update. */
+    private ?array $access = ['open' => true, 'message' => null];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,8 +53,12 @@ class ConsoleTest extends TestCase
                 }
             }
 
+            if ($path === 'api/console/access') {
+                return Http::response(['ok' => true, 'access' => $this->access = ['open' => $r['open'], 'message' => $r['message']]]);
+            }
+
             return Http::response([
-                'ok' => true, 'portal' => ['type' => 'topclass', 'managed' => $this->managed],
+                'ok' => true, 'portal' => ['type' => 'topclass', 'managed' => $this->managed] + ($this->access ? ['access' => $this->access] : []),
                 'statistics' => ['school' => ['name' => 'Example College'], 'students' => ['registered' => 40, 'active' => 30, 'by_status' => ['Active' => 30, 'Graduated' => 10], 'gender' => ['male' => 16, 'female' => 14, 'unknown' => 0], 'new' => 8, 'returning' => 22, 'no_class' => 0], 'staff' => ['active' => 5], 'usage' => ['users_7d' => 3], 'growth' => []],
                 'health' => [],
                 'features' => array_map(fn ($k) => ['key' => $k, 'label' => ucfirst($k), 'group' => 'G', 'about' => '', 'on' => $this->portal[$k]], array_keys($this->portal)),
@@ -179,5 +186,41 @@ class ConsoleTest extends TestCase
         $this->delete("/schools/$s->id")->assertRedirect('/');
         $this->assertFalse($this->managed);
         $this->assertSame(0, School::count());
+    }
+
+    public function test_an_owner_closes_a_portal_and_opens_it_again(): void
+    {
+        $s = $this->school();
+        $shut = fn (array $d) => $this->post("/schools/$s->id/access", $d);
+        $shut(['open' => 0, 'message' => 'Please call us.', 'reason' => 'Fees not paid'])->assertSessionHas('ok');
+        $this->assertSame(['open' => false, 'message' => 'Please call us.'], $this->access);
+        $this->get("/schools/$s->id/health")->assertOk()->assertSee('Open the portal again')->assertSee('Please call us.');
+        $this->get('/')->assertOk()->assertSee('Closed');
+        $this->assertSame('Fees not paid', Event::where('kind', 'access')->first()->note);
+        $this->delete("/schools/$s->id");
+        $this->assertSame(1, School::count());
+
+        $this->actingAs($this->person('manager'));
+        $shut(['open' => 1])->assertForbidden();
+        $this->assertFalse($this->access['open']);
+        $this->get("/schools/$s->id/health")->assertOk()->assertDontSee('Open the portal again');
+
+        // Opened while the portal is down: delivered at the next check
+        $this->actingAs(User::where('role', 'owner')->first());
+        $this->up = false;
+        $shut(['open' => 1])->assertSessionHas('bad');
+        $this->up = true;
+        $this->artisan('schools:check');
+        $this->assertTrue($this->access['open']);
+        $this->assertFalse($s->fresh()->closed_actual);
+    }
+
+    public function test_a_portal_without_the_update_cannot_be_closed(): void
+    {
+        $this->access = null;
+        $s = $this->school();
+        $this->post("/schools/$s->id/access", ['open' => 0])->assertSessionHasErrors('access');
+        $this->assertFalse($s->fresh()->closed_wanted);
+        $this->get("/schools/$s->id/health")->assertOk()->assertSee('Upload the latest portal update');
     }
 }
