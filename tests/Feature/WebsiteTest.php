@@ -50,7 +50,7 @@ class WebsiteTest extends TestCase
                             $field('is_published', 'checkbox', ['default' => false]), $field('odd', 'colour'),
                         ]],
                         ['key' => 'schools', 'one' => 'school', 'many' => 'Schools', 'intro' => '', 'icon' => 'school', 'can_add' => false, 'can_delete' => false, 'columns' => [], 'fields' => [$field('story', 'markdown')]],
-                    ], 'settings' => [['title' => 'Contact details', 'fields' => [$field('phone', 'text')]]]],
+                    ], 'settings' => [['title' => 'Contact details', 'fields' => [$field('phone', 'text'), $field('whatsapp', 'text')]], ['title' => 'Company', 'fields' => [$field('company_story', 'markdown', ['label' => 'Company story'])]]]],
                 'list' => ['rows' => [$row + ['columns' => ['published_on' => '2027-01-01']]], 'page' => 1, 'pages' => 3, 'total' => 101],
                 'get' => ['record' => $row + ['values' => ['title' => 'Old title', 'body' => '<script>x</script>', 'audiences' => ['parents'], 'published_on' => '2027-01-01', 'is_published' => false], 'images' => ['image' => 'https://site.example.test/uploads/a.png']]],
                 'save' => ['id' => 7, 'updated_at' => '2027-01-01T10:05:00+01:00', 'public_url' => null],
@@ -159,7 +159,10 @@ class WebsiteTest extends TestCase
 
     public function test_who_may_do_what(): void
     {
-        $this->connected()->as('manager')->get('/website/content/posts')->assertOk()->assertDontSee('Press again to delete');
+        $this->connected()->get('/website')->assertSee('/website/settings#f-company_story', false)->assertSee('/website/settings#f-whatsapp', false);
+        $this->get('/website/settings')->assertSee('<textarea id="f-company_story" name="v[company_story]"', false);
+        $this->as('manager')->get('/website')->assertOk()->assertDontSee('/website/settings', false);
+        $this->get('/website/content/posts')->assertOk()->assertDontSee('Press again to delete');
         $this->delete('/website/content/posts/7')->assertForbidden();
         $this->get('/website/settings')->assertForbidden();
         $this->post('/website/settings', ['v' => ['phone' => '1']])->assertForbidden();
