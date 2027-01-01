@@ -35,10 +35,15 @@
     const word = $('[data-refreshing]'); if (word) word.hidden = false;
     let busy = false;
     document.addEventListener('focusin', e => { if (e.target.matches('input,textarea,select')) busy = true; });
-    Promise.allSettled(urls.map(u => post(u))).then(all => {
+    // One school at a time: every check holds a PHP process, and hosting limits how many may run at once
+    (async () => {
+      let fresh = false;
+      for (const u of urls) {
+        try { if ((await post(u)).checked) fresh = true; } catch (e) { /* one school must not stop the others */ }
+      }
       if (word) word.hidden = true;
-      if (!busy && !$('dialog[open]') && all.some(r => r.value && r.value.checked)) location.reload();
-    });
+      if (!busy && !$('dialog[open]') && fresh) location.reload();
+    })();
   }
 
   // ── Switches ──
