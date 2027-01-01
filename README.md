@@ -53,7 +53,7 @@ Updating a console that is already running: upload the files, then run `php arti
 
 ## Schools on the public website
 
-`GET /api/public/schools` gives the website the name, portal type, motto, town, address, phone, email, website, logo and portal address of each school an owner has chosen to show. It needs no sign-in, so nothing else is in it. The choice is under a school's **Settings** and starts off; the details can be corrected there too.
+`GET /api/public/schools` gives the website the name, portal type, motto, town, address, phone, email, website, logo and portal address of every school on the console. It needs no sign-in, so nothing else is in it. Under a school's **Settings**, an owner can correct these details or take the school off the website.
 
 ## Closing a portal
 

@@ -229,7 +229,9 @@ class ConsoleTest extends TestCase
         $s = $this->school();
         $s->update(['data' => ['statistics' => ['students' => ['active' => 30], 'school' => ['name' => 'x', 'motto' => '<b>Learn</b> well', 'phones' => ['0801', '0802'], 'email' => 'bad', 'website' => 'javascript:alert(1)', 'logo' => 'https://portal.example.test/storage/l.png']]]]);
         $this->assertNotNull($s->fresh()->details_at);
-        $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(0, 'schools'); // off until an owner turns it on
+        $first = $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(1, 'schools')->json('schools.0.id'); // there as soon as it is registered
+        $this->assertSame(16, strlen($first));
+        $this->assertSame($first, $this->getJson('/api/public/schools')->json('schools.0.id'));
         $this->travel(1)->hours();
         $at = $s->fresh()->details_at;
         $s->fresh()->update(['checked_at' => now()]);
@@ -241,6 +243,7 @@ class ConsoleTest extends TestCase
         $this->get("/schools/$s->id/settings")->assertOk()->assertSee('On the public website');
 
         $id = $s->fresh()->public_id;
+        $this->assertSame($first, $id);
         $this->post('/sign-out');
         $row = $this->getJson('/api/public/schools')->assertOk()->assertJsonCount(1, 'schools')->json('schools.0');
         $this->assertSame(['id', 'name', 'type', 'motto', 'town', 'address', 'phone', 'email', 'website', 'logo', 'portal', 'updated_at'], array_keys($row));

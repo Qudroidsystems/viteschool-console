@@ -8,5 +8,5 @@
 <li><div>Paste it here. From then on the portal's features are switched from this console.</div></li></ol>
 <form class="form gap" method="post" action="{{ route('school.store') }}">@csrf
 <div class="fl"><label for="code">Connection code</label><textarea id="code" name="code" required spellcheck="false" autocomplete="off" placeholder="VSC1." @error('code') aria-invalid="true" @enderror>{{ old('code') }}</textarea>@error('code')<span class="err" role="alert">{{ $message }}</span>@enderror</div>
-<div class="end"><button class="btn">Connect</button><a class="btn line" href="{{ route('home') }}">Cancel</a></div></form></div>
+<div class="end"><button class="btn">Connect</button><a class="btn line" href="{{ route('home') }}">Cancel</a></div><p class="help">The school then also appears on the public Viteschool website, with its contact details, logo and portal address. To take it off, use its Settings.</p></form></div>
 @endsection
