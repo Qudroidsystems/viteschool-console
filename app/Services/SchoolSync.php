@@ -15,7 +15,17 @@ class SchoolSync
     /** Connects a new school, or an existing one with a new code. */
     public function connect(string $url, string $key, ?School $school = null): School
     {
-        $answer = (new PortalClient($url, $key))->post('connect', ['console' => config('app.name'), 'url' => rtrim(url('/'), '/')]);
+        $hello = ['console' => config('app.name'), 'url' => rtrim(url('/'), '/')];
+        $answer = null;
+        if ($https = PortalClient::secure($url)) {
+            try {
+                $answer = (new PortalClient($https, $key, 10))->post('connect', $hello);
+                $url = $https;
+            } catch (PortalException) {
+                // No working https there: use the address as it was given
+            }
+        }
+        $answer ??= (new PortalClient($url, $key))->post('connect', $hello);
         $new = ! $school;
         $school ??= new School;
         $school->fill([
@@ -32,7 +42,7 @@ class SchoolSync
     public function check(School $school): bool
     {
         try {
-            $answer = $this->client($school)->get('overview');
+            $answer = $this->overHttps($school) ?? $this->client($school)->get('overview');
         } catch (PortalException $e) {
             $this->failed($school, $e);
 
@@ -41,6 +51,24 @@ class SchoolSync
         $this->take($school, $answer);
 
         return true;
+    }
+
+    /** A portal added with http moves to https as soon as it answers there with the same key. */
+    private function overHttps(School $school): ?array
+    {
+        $https = PortalClient::secure($school->url);
+        if (! $https || School::where('url', $https)->exists()) {
+            return null;
+        }
+        try {
+            $answer = (new PortalClient($https, $school->secret, 10))->get('overview');
+        } catch (PortalException) {
+            return null;
+        }
+        $school->update(['url' => $https]);
+        Event::note('connection', 'The console now uses the secure https address of this portal.', $school);
+
+        return $answer;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PortalClient;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -62,9 +63,10 @@ class School extends Model
         ];
     }
 
-    /** Only over https, and from the portal or from here. The website refuses any other. */
+    /** Only over https, and from the portal or from here. The website refuses any other. A portal added with http names its logo that way too. */
     private function publicLogo(?string $url): ?string
     {
+        $url = PortalClient::secure($url) ?? $url;
         $host = fn ($u) => strtolower((string) parse_url((string) $u, PHP_URL_HOST));
 
         return $url && str_starts_with(strtolower($url), 'https://') && in_array($host($url), [$host($this->url), $host(config('app.url'))], true) ? $url : null;

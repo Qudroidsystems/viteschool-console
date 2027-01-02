@@ -44,7 +44,7 @@ class SchoolController extends Controller
     public function store(Request $request)
     {
         [$url, $key] = $this->code($request);
-        if ($have = School::where('url', $url)->first()) {
+        if ($have = $this->at($url)->first()) {
             throw ValidationException::withMessages(['code' => $have->name.' is already on the console with this address. To give it a new code, open its settings.']);
         }
         $school = $this->try(fn () => $this->sync->connect($url, $key));
@@ -86,7 +86,7 @@ class SchoolController extends Controller
     {
         if ($request->filled('code')) {
             [$url, $key] = $this->code($request);
-            if ($have = School::where('url', $url)->whereKeyNot($school->id)->first()) {
+            if ($have = $this->at($url)->whereKeyNot($school->id)->first()) {
                 throw ValidationException::withMessages(['code' => 'That code belongs to '.$have->name.'.']);
             }
         } else {
@@ -138,6 +138,14 @@ class SchoolController extends Controller
         return redirect()->route('home')->with('ok', $name.' is removed. Its payments stay in the payment history. '.($told
             ? 'Its switches stay as they are and can now be changed on the portal.'
             : 'The portal did not answer, so it still thinks the console is in charge. On the portal run: php artisan console:key --release'));
+    }
+
+    /** Schools at this address, whether it is written with http or https. */
+    private function at(string $url)
+    {
+        $rest = preg_replace('#^https?://#i', '', $url);
+
+        return School::whereIn('url', ['http://'.$rest, 'https://'.$rest]);
     }
 
     private function code(Request $request): array

@@ -27,6 +27,14 @@ class PortalClient
         return ['url' => $url, 'key' => $data['k']];
     }
 
+    /** The https form of a plain http address. Null when it is https already, or a copy on this computer. */
+    public static function secure(?string $url): ?string
+    {
+        $local = in_array(strtolower((string) parse_url((string) $url, PHP_URL_HOST)), ['localhost', '127.0.0.1'], true);
+
+        return ! $local && preg_match('#^http://#i', (string) $url) ? 'https://'.substr($url, 7) : null;
+    }
+
     public static function keyId(string $key): string
     {
         return substr(hash('sha256', $key), 0, 24);

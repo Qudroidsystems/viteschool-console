@@ -26,6 +26,9 @@ class ConsoleTest extends TestCase
 
     private bool $managed = true;
 
+    /** Whether the pretend portal answers over https. */
+    private bool $https = true;
+
     /** Null: a portal without the access update. */
     private ?array $access = ['open' => true, 'message' => null];
 
@@ -33,7 +36,7 @@ class ConsoleTest extends TestCase
     {
         parent::setUp();
         Http::fake(function (Request $r) {
-            if (! $this->up) {
+            if (! $this->up || (! $this->https && str_starts_with($r->url(), 'https:'))) {
                 throw new \Illuminate\Http\Client\ConnectionException('refused');
             }
             $path = ltrim(parse_url($r->url(), PHP_URL_PATH), '/');
@@ -71,9 +74,9 @@ class ConsoleTest extends TestCase
         return User::create(['name' => $role, 'email' => $role.'@example.test', 'password' => 'secret-pass-1', 'role' => $role, 'is_active' => true]);
     }
 
-    private function code(string $key = self::KEY): string
+    private function code(string $key = self::KEY, string $url = self::URL): string
     {
-        return 'VSC1.'.rtrim(strtr(base64_encode(json_encode(['u' => self::URL, 'k' => $key])), '+/', '-_'), '=');
+        return 'VSC1.'.rtrim(strtr(base64_encode(json_encode(['u' => $url, 'k' => $key])), '+/', '-_'), '=');
     }
 
     private function school(): School
@@ -105,6 +108,37 @@ class ConsoleTest extends TestCase
         $this->post('/schools', ['code' => 'hello'])->assertSessionHasErrors('code');
         $this->post('/schools', ['code' => $this->code(str_repeat('x', 40))])->assertSessionHasErrors('code');
         $this->assertSame(0, School::count());
+    }
+
+    public function test_a_portal_given_with_http_is_used_over_https_when_it_can_be(): void
+    {
+        $http = 'http://portal.example.test';
+        $this->https = false;
+        $this->actingAs($this->person('owner'))->post('/schools', ['code' => $this->code(url: $http)])->assertSessionHasNoErrors();
+        $s = School::firstOrFail();
+        $this->assertSame($http, $s->url);
+        $this->post("/schools/$s->id/check");
+        $this->assertSame([$http, 'online'], [$s->refresh()->url, $s->state]);
+
+        // Its logo is offered over https anyway, and only from its own address
+        $d = $s->data;
+        foreach (["$http/storage/l.png" => self::URL.'/storage/l.png', 'http://elsewhere.example.test/l.png' => null] as $from => $to) {
+            $d['statistics']['school']['logo'] = $from;
+            $s->update(['data' => $d]);
+            $this->assertSame($to, $s->details()['logo']);
+        }
+
+        $this->https = true;
+        $this->post("/schools/$s->id/check");
+        $this->assertSame([self::URL, 'online', self::URL], [$s->refresh()->url, $s->state, $s->details()['portal']]);
+        $this->assertSame(1, Event::where('text', 'like', '%secure https%')->count());
+        $this->post('/schools', ['code' => $this->code(url: $http)])->assertSessionHasErrors('code');
+        $this->assertSame(1, School::count());
+
+        $s->delete();
+        $this->post('/schools', ['code' => $this->code(url: $http)])->assertSessionHasNoErrors();
+        $this->assertSame(self::URL, School::firstOrFail()->url);
+        $this->assertNull(\App\Services\PortalClient::secure('http://localhost/portal'));
     }
 
     public function test_switching_reaches_the_portal_and_the_history(): void
